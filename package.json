@@ -1,7 +1,7 @@
 {
   "name": "omp-diffinator",
   "version": "0.1.0",
-  "description": "Do-nothing omp extension: /diffinator prints Hello, World.",
+  "description": "Review and annotate the working-tree diff in a split master/detail view. Usage: /diffinator [base-ref]",
   "type": "module",
   "private": true,
   "license": "GPL-3.0-only",

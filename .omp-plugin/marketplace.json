@@ -6,13 +6,13 @@
     "email": "nick@sillik.org"
   },
   "metadata": {
-    "description": "Do-nothing omp extension: /diffinator prints Hello, World.",
+    "description": "Review and annotate the working-tree diff in a split master/detail view. Usage: /diffinator [base-ref]",
     "version": "0.1.0"
   },
   "plugins": [
     {
       "name": "omp-diffinator",
-      "description": "Do-nothing omp extension: /diffinator prints Hello, World.",
+      "description": "Review and annotate the working-tree diff in a split master/detail view. Usage: /diffinator [base-ref]",
       "source": "./",
       "version": "0.1.0",
       "author": {
