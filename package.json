@@ -4,6 +4,9 @@
   "description": "Review and annotate the working-tree diff in a split master/detail view. Usage: /diffinator [base-ref]",
   "type": "module",
   "private": true,
+  "scripts": {
+    "test": "bun test"
+  },
   "license": "GPL-3.0-only",
   "omp": {
     "extensions": ["./src/index.ts"]

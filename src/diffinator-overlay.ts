@@ -26,7 +26,7 @@ import {
 	getKeybindings,
 } from "@oh-my-pi/pi-tui";
 import { renderDiff, theme } from "@oh-my-pi/pi-coding-agent";
-import { convertUnifiedToCodeFrame, type DiffFileLike, type DiffRowInfo, type RefineAnnotation } from "./diff-utils";
+import { convertUnifiedToCodeFrame, type ConvertedDiff, type DiffFileLike, type DiffRowInfo, type RefineAnnotation } from "./diff-utils";
 
 /** Title shown in the overlay's top border. */
 const OVERLAY_TITLE = "Diffinator";
@@ -161,7 +161,9 @@ export class DiffinatorOverlay implements Component {
 	#annotationTarget: { fileIndex: number; row: number | null } | undefined;
 	/** Per fileIndex (insertion order), the annotations collected so far. */
 	#annotations = new Map<number, RefineAnnotation[]>();
-	#convertedCache = new Map<number, ReturnType<typeof convertUnifiedToCodeFrame>>();
+	#convertedCache = new Map<number, ConvertedDiff>();
+	/** Rendered diff lines per `${fileIndex}:${bodyContentWidth}`. */
+	#renderedCache = new Map<string, string[]>();
 
 	#bodyState: BodyState = { visualToLogical: [], logicalStart: [], logicalEnd: [], lastRow: 0 };
 
@@ -176,6 +178,7 @@ export class DiffinatorOverlay implements Component {
 
 	invalidate(): void {
 		this.#convertedCache.clear();
+		this.#renderedCache.clear();
 	}
 
 	// ── Input ─────────────────────────────────────────────────────────────────
@@ -425,7 +428,7 @@ export class DiffinatorOverlay implements Component {
 
 	// ── Derived state ─────────────────────────────────────────────────────────
 
-	#convertedFor(fileIndex: number): ReturnType<typeof convertUnifiedToCodeFrame> {
+	#convertedFor(fileIndex: number): ConvertedDiff {
 		let converted = this.#convertedCache.get(fileIndex);
 		if (!converted) {
 			converted = convertUnifiedToCodeFrame(this.#files[fileIndex]!.content);
@@ -508,14 +511,22 @@ export class DiffinatorOverlay implements Component {
 		if (file.isBinary) {
 			rendered = [theme.fg("dim", "Binary file")];
 		} else {
-			const converted = this.#convertedFor(this.#fileIndex);
-			const diffRows = renderDiff(converted.codeFrame, { filePath: file.filename }).split("\n");
-			// Host-format drift fallback: emit the converter's rows as plain
-			// styled code-frame lines instead of relying on renderDiff.
-			rendered =
-				diffRows.length === converted.rows.length
-					? diffRows
-					: converted.rows.map(r => this.#plainRow(r));
+			// renderDiff (syntax highlighting + intra-line word diffs) is the
+			// expensive step; it only depends on the file and the body width,
+			// so cache its output across renders/keystrokes.
+			const cacheKey = `${this.#fileIndex}:${bodyContentWidth}`;
+			rendered = this.#renderedCache.get(cacheKey);
+			if (!rendered) {
+				const converted = this.#convertedFor(this.#fileIndex);
+				const diffRows = renderDiff(converted.codeFrame, { filePath: file.filename }).split("\n");
+				// Host-format drift fallback: emit the converter's rows as plain
+				// styled code-frame lines instead of relying on renderDiff.
+				rendered =
+					diffRows.length === converted.rows.length
+						? diffRows
+						: converted.rows.map(r => this.#plainRow(r));
+				this.#renderedCache.set(cacheKey, rendered);
+			}
 		}
 
 		const visualRows: string[] = [];
@@ -550,7 +561,9 @@ export class DiffinatorOverlay implements Component {
 		const cursorStart = logicalStart[this.#cursorRow] ?? 0;
 		const cursorEnd = logicalEnd[this.#cursorRow] ?? 0;
 		if (cursorStart < this.#scrollOffset) this.#scrollOffset = cursorStart;
-		if (cursorEnd > this.#scrollOffset + regionRows) this.#scrollOffset = Math.max(0, cursorEnd - regionRows + 1);
+		// `>=`: a cursor whose last visual line lands exactly at the viewport
+		// bottom would otherwise render one row past the window and vanish.
+		if (cursorEnd >= this.#scrollOffset + regionRows) this.#scrollOffset = Math.max(0, cursorEnd - regionRows + 1);
 		const maxOffset = Math.max(0, visualRows.length - regionRows);
 		if (this.#scrollOffset > maxOffset) this.#scrollOffset = maxOffset;
 

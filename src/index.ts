@@ -11,6 +11,13 @@ export default function diffinator(pi: ExtensionAPI) {
 				return;
 			}
 			const base = args.trim() || "HEAD";
+			// Option-like or whitespace-bearing arguments would reach git as
+			// options (`/diffinator -z` → NUL-terminated output, `--output=`
+			// → file writes). Refs cannot contain whitespace or start with `-`.
+			if (base.startsWith("-") || /\s/.test(base)) {
+				ctx.ui.notify(`Invalid base ref "${base}" — expected a git ref (e.g. main, HEAD~1)`, "error");
+				return;
+			}
 			// The extension API exposes `exec` (not the git helpers): run `git diff`
 			// directly. A failed `git diff <base>` (e.g. no commits yet) falls back
 			// to plain `git diff`; nonzero exit is a returned `code`, not a throw.
@@ -22,11 +29,18 @@ export default function diffinator(pi: ExtensionAPI) {
 			let raw: string;
 			try {
 				raw = await run(["diff", base]);
-			} catch {
+			} catch (err) {
+				// Only the no-commits-yet case (`git diff HEAD` failing) falls back
+				// to plain `git diff`; any other bad base would silently review a
+				// different change set than the one requested.
+				if (base !== "HEAD") {
+					ctx.ui.notify(`Could not compute diff: ${String(err)}`, "error");
+					return;
+				}
 				try {
 					raw = await run(["diff"]);
-				} catch (err) {
-					ctx.ui.notify(`Could not compute diff: ${String(err)}`, "error");
+				} catch (fallbackErr) {
+					ctx.ui.notify(`Could not compute diff: ${String(fallbackErr)}`, "error");
 					return;
 				}
 			}

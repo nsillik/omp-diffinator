@@ -43,11 +43,21 @@ export interface RefineAnnotation {
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 /**
+ * True for the `--- a/…` / `+++ b/…` file-header lines git emits (including
+ * quoted paths and `/dev/null`). Content lines may themselves start with
+ * `-- ` / `++ `, which render as `--- …` / `+++ …`; those must not be
+ * treated as headers.
+ */
+function isFilePathHeader(line: string): boolean {
+	return /^[+-]{3} (?:"?[ab]\/|\/dev\/null)/.test(line);
+}
+
+/**
  * Split raw `git diff` output into per-file diffs, mirroring the host's
  * `parseFileDiffs` (utils/git diff.parseFiles): split on `diff --git ` line
  * starts, `filename` = the `b/` path, additions/deletions counted from `+`/`-`
- * prefixed hunk lines (skipping `+++`/`---` headers), `isBinary` set when a
- * `Binary files ` line is present.
+ * prefixed hunk lines (skipping the `--- a/…` / `+++ b/…` file headers),
+ * `isBinary` set when a `Binary files ` line is present.
  */
 export function parseFileDiffs(raw: string): DiffFileLike[] {
 	const files: DiffFileLike[] = [];
@@ -56,14 +66,16 @@ export function parseFileDiffs(raw: string): DiffFileLike[] {
 		if (!part.trim()) continue;
 		const lines = part.split("\n");
 		const header = lines[0] ?? "";
-		const match = header.match(/^diff --git a\/(.+?) b\/(.+)$/);
+		// git quotes paths containing spaces/non-ASCII (quotePath is on by
+		// default): `diff --git "a/my file.txt" "b/my file.txt"`.
+		const match = header.match(/^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/);
 		if (!match) continue;
 		let additions = 0;
 		let deletions = 0;
 		let isBinary = false;
 		for (const line of lines) {
 			if (line.startsWith("Binary files ")) isBinary = true;
-			if (line.startsWith("+++") || line.startsWith("---")) continue;
+			if (isFilePathHeader(line)) continue;
 			if (line.startsWith("+")) additions += 1;
 			else if (line.startsWith("-")) deletions += 1;
 		}
@@ -84,8 +96,7 @@ function isHeaderLine(line: string): boolean {
 		line.startsWith("rename to ") ||
 		line.startsWith("similarity index ") ||
 		line.startsWith("dissimilarity index ") ||
-		line.startsWith("--- ") ||
-		line.startsWith("+++ ")
+		isFilePathHeader(line)
 	);
 }
 
@@ -167,6 +178,14 @@ function markdownFenceFor(text: string): string {
 	return fence;
 }
 
+/** Wrap text in an inline-code span, lengthening the delimiter when the text
+ * contains backticks so the span cannot terminate early. */
+function inlineCodeFor(text: string): string {
+	let fence = "`";
+	while (text.includes(fence)) fence += "`";
+	return `${fence}${text}${fence}`;
+}
+
 /**
  * Build the Refine user-message from collected annotations. Groups by
  * fileIndex (file order preserved); a file with no annotations gets no
@@ -193,7 +212,7 @@ export function buildFeedbackMarkdown(annotations: RefineAnnotation[], files: Di
 			if (!isFileHeader) {
 				const oldPart = annotation.oldNum !== undefined ? ` (old ${annotation.oldNum})` : "";
 				const newPart = annotation.newNum !== undefined ? annotation.newNum : annotation.oldNum;
-				out += `- Line ${newPart}${oldPart}: \`${annotation.text}\`\n`;
+				out += `- Line ${newPart}${oldPart}: ${inlineCodeFor(annotation.text)}\n`;
 				out += formatLineNote(annotation.note);
 			} else {
 				out += formatFileNote(annotation.note);
